@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useEffect } from 'react';
 const WatchlistContext = createContext(null);
 
 export const WatchlistProvider = ({ children }) => {
+  // Watchlist state
   const [watchlist, setWatchlist] = useState(() => {
     try {
       const stored = localStorage.getItem('animex_watchlist');
@@ -13,7 +14,18 @@ export const WatchlistProvider = ({ children }) => {
     }
   });
 
-  // Keep localStorage in sync with state changes
+  // Watch History (Continue Watching) state
+  const [history, setHistory] = useState(() => {
+    try {
+      const stored = localStorage.getItem('animex_history');
+      return stored ? JSON.parse(stored) : [];
+    } catch (error) {
+      console.error('Error loading history from localStorage:', error);
+      return [];
+    }
+  });
+
+  // Keep localStorage in sync with watchlist
   useEffect(() => {
     try {
       localStorage.setItem('animex_watchlist', JSON.stringify(watchlist));
@@ -21,6 +33,15 @@ export const WatchlistProvider = ({ children }) => {
       console.error('Error saving watchlist to localStorage:', error);
     }
   }, [watchlist]);
+
+  // Keep localStorage in sync with history
+  useEffect(() => {
+    try {
+      localStorage.setItem('animex_history', JSON.stringify(history));
+    } catch (error) {
+      console.error('Error saving history to localStorage:', error);
+    }
+  }, [history]);
 
   // Add anime to watchlist
   const addToWatchlist = (anime, status = 'Plan to Watch') => {
@@ -45,6 +66,7 @@ export const WatchlistProvider = ({ children }) => {
         watchlistStatus: status,
         episodesWatched: 0,
         personalScore: 0, // 0 means unrated
+        isFavorite: false,
         addedAt: new Date().toISOString(),
       };
       return [newItem, ...prev];
@@ -53,16 +75,47 @@ export const WatchlistProvider = ({ children }) => {
 
   // Remove anime from watchlist
   const removeFromWatchlist = (animeId) => {
-    setWatchlist((prev) => prev.filter((item) => item.mal_id !== animeId));
+    setWatchlist((prev) => prev.filter((item) => item.mal_id !== Number(animeId)));
+  };
+
+  // Toggle favorite status
+  const toggleFavorite = (animeId, animeDetails = null) => {
+    setWatchlist((prev) => {
+      const existing = prev.find((item) => item.mal_id === Number(animeId));
+      if (existing) {
+        return prev.map((item) =>
+          item.mal_id === Number(animeId) ? { ...item, isFavorite: !item.isFavorite } : item
+        );
+      }
+      // If the anime is not in the watchlist, add it and favorite it
+      if (animeDetails) {
+        const newItem = {
+          mal_id: animeDetails.mal_id,
+          title: animeDetails.title_english || animeDetails.title,
+          original_title: animeDetails.title,
+          image_url: animeDetails.images?.webp?.large_image_url || animeDetails.images?.jpg?.large_image_url,
+          episodes: animeDetails.episodes || 0,
+          type: animeDetails.type || 'TV',
+          score: animeDetails.score || 'N/A',
+          watchlistStatus: 'Plan to Watch',
+          episodesWatched: 0,
+          personalScore: 0,
+          isFavorite: true,
+          addedAt: new Date().toISOString(),
+        };
+        return [newItem, ...prev];
+      }
+      return prev;
+    });
   };
 
   // Update tracking status
   const updateWatchlistStatus = (animeId, status) => {
     setWatchlist((prev) =>
       prev.map((item) => {
-        if (item.mal_id === animeId) {
+        if (item.mal_id === Number(animeId)) {
           const updated = { ...item, watchlistStatus: status };
-          // If status is set to Completed, and total episodes is known, default progress to full
+          // If status is Completed, auto fill watched episodes if total episodes is known
           if (status === 'Completed' && item.episodes > 0) {
             updated.episodesWatched = item.episodes;
           }
@@ -77,25 +130,21 @@ export const WatchlistProvider = ({ children }) => {
   const updateEpisodeProgress = (animeId, increment) => {
     setWatchlist((prev) =>
       prev.map((item) => {
-        if (item.mal_id === animeId) {
+        if (item.mal_id === Number(animeId)) {
           const total = item.episodes || 9999;
           let newProgress = Math.max(0, item.episodesWatched + increment);
           
-          // Cannot watch more than total episodes
           if (item.episodes > 0) {
             newProgress = Math.min(newProgress, total);
           }
 
           const updated = { ...item, episodesWatched: newProgress };
           
-          // Auto-mark as completed if all episodes are watched
           if (item.episodes > 0 && newProgress === total) {
             updated.watchlistStatus = 'Completed';
           } else if (item.watchlistStatus === 'Completed' && newProgress < total) {
-            // Revert status if watched episodes decreased below total
             updated.watchlistStatus = 'Watching';
           } else if (item.watchlistStatus === 'Plan to Watch' && newProgress > 0) {
-            // Start watching if progress increases from 0
             updated.watchlistStatus = 'Watching';
           }
 
@@ -110,7 +159,7 @@ export const WatchlistProvider = ({ children }) => {
   const updatePersonalScore = (animeId, score) => {
     setWatchlist((prev) =>
       prev.map((item) =>
-        item.mal_id === animeId ? { ...item, personalScore: score } : item
+        item.mal_id === Number(animeId) ? { ...item, personalScore: score } : item
       )
     );
   };
@@ -120,16 +169,50 @@ export const WatchlistProvider = ({ children }) => {
     return watchlist.find((item) => item.mal_id === Number(animeId)) || null;
   };
 
+  // Add watch history entry (Continue Watching)
+  const addToHistory = (anime, episodeNumber, subOrDub = 'sub') => {
+    setHistory((prev) => {
+      const filtered = prev.filter((item) => item.mal_id !== anime.mal_id);
+      
+      const newEntry = {
+        mal_id: anime.mal_id,
+        title: anime.title_english || anime.title,
+        original_title: anime.title,
+        image_url: anime.images?.webp?.large_image_url || anime.images?.jpg?.large_image_url,
+        episode: Number(episodeNumber),
+        total_episodes: anime.episodes || 0,
+        subOrDub,
+        watchedAt: new Date().toISOString(),
+      };
+      
+      // Limit history to 20 entries
+      return [newEntry, ...filtered].slice(0, 20);
+    });
+  };
+
+  const getHistoryItem = (animeId) => {
+    return history.find((item) => item.mal_id === Number(animeId)) || null;
+  };
+
+  const clearHistory = () => {
+    setHistory([]);
+  };
+
   return (
     <WatchlistContext.Provider
       value={{
         watchlist,
+        history,
         addToWatchlist,
         removeFromWatchlist,
+        toggleFavorite,
         updateWatchlistStatus,
         updateEpisodeProgress,
         updatePersonalScore,
         getWatchlistItem,
+        addToHistory,
+        getHistoryItem,
+        clearHistory,
       }}
     >
       {children}

@@ -3,10 +3,9 @@ import { useParams, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getAnimeDetails, getAnimeCharacters, getAnimeRecommendations } from '../services/api';
 import { useWatchlist } from '../context/WatchlistContext';
-import AnimeCard from '../components/AnimeCard';
 import { 
   Star, Heart, Play, Calendar, User, Eye, Layers, 
-  Trash2, Plus, Minus, ArrowLeft, Tv, BookOpen, Film, Video, Share2
+  Trash2, Plus, Minus, ArrowLeft, Tv, BookOpen, Film, Video, Share2, Info
 } from 'lucide-react';
 
 const AnimeDetails = () => {
@@ -22,6 +21,7 @@ const AnimeDetails = () => {
     getWatchlistItem,
     addToWatchlist,
     removeFromWatchlist,
+    toggleFavorite,
     updateWatchlistStatus,
     updateEpisodeProgress,
     updatePersonalScore
@@ -46,7 +46,7 @@ const AnimeDetails = () => {
         if (detailsData) {
           setAnime(detailsData);
           setCharacters(charsData.slice(0, 8)); // Top 8 characters
-          setRecommendations(recsData.slice(0, 6)); // Top 6 recommendations
+          setRecommendations(recsData.slice(0, 12)); // Fetch at least 12 recommendations
         }
       } catch (error) {
         console.error('Error fetching details page data:', error);
@@ -79,7 +79,6 @@ const AnimeDetails = () => {
     );
   }
 
-  // Jikan details extractions
   const title = anime.title_english || anime.title;
   const originalTitle = anime.title;
   const coverImage = anime.images?.webp?.large_image_url || anime.images?.jpg?.large_image_url;
@@ -87,19 +86,21 @@ const AnimeDetails = () => {
   const ratingText = anime.rating;
   const totalEpisodes = anime.episodes || 0;
   const studios = anime.studios?.map(s => s.name).join(', ') || 'N/A';
+  const producers = anime.producers?.map(p => p.name).join(', ') || 'N/A';
   const genresList = anime.genres || [];
   const status = anime.status;
   const malScore = anime.score;
+  const synonyms = anime.title_synonyms?.join(', ') || 'None';
+  const broadcastString = anime.broadcast?.string || 'N/A';
 
   return (
     <div className="min-h-screen bg-background text-textMain pb-20 relative">
-      {/* 1. Backdrop Banner Parallax Effect */}
+      {/* 1. Backdrop Banner blurred */}
       <div className="relative h-[45vh] w-full overflow-hidden">
         <div 
           className="absolute inset-0 bg-cover bg-center filter blur-xl scale-110 opacity-30 z-0"
           style={{ backgroundImage: `url(${backdropImage})` }}
         ></div>
-        {/* Sleek Dark Vignette Layer */}
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent z-10"></div>
         <div className="absolute inset-0 bg-black/35 z-0"></div>
 
@@ -148,7 +149,7 @@ const AnimeDetails = () => {
               {title}
             </h1>
             {originalTitle && originalTitle !== title && (
-              <p className="text-textMuted text-base md:text-lg font-medium mt-1.5 italic">{originalTitle}</p>
+              <p className="text-textMuted text-base md:text-lg font-medium mt-1.5 italic">Original: {originalTitle}</p>
             )}
 
             {/* Quick Metrics Bar */}
@@ -164,7 +165,7 @@ const AnimeDetails = () => {
               <div className="h-8 w-px bg-textMuted/10"></div>
 
               <div>
-                <div className="text-lg font-bold text-textMain">#{anime.rank || 'N/A'}</div>
+                <div className="text-lg font-bold text-textMain">{anime.rank ? `#${anime.rank}` : 'N/A'}</div>
                 <div className="text-2xs text-textMuted uppercase font-bold tracking-wider">Rank Position</div>
               </div>
 
@@ -192,12 +193,21 @@ const AnimeDetails = () => {
                     <p className="text-xs text-textMuted mt-0.5">Add this anime to your personal backlog watchlist to start logging watched episodes.</p>
                   </div>
                   
-                  <button
-                    onClick={() => addToWatchlist(anime, 'Plan to Watch')}
-                    className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-primary/25 hover:scale-103 active:scale-97 transition-all"
-                  >
-                    <Plus className="w-5 h-5" /> Add to Watchlist
-                  </button>
+                  <div className="flex items-center gap-3 w-full sm:w-auto">
+                    <button
+                      onClick={() => addToWatchlist(anime, 'Plan to Watch')}
+                      className="flex-grow sm:flex-grow-0 px-8 py-3.5 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-primary/25 hover:scale-103 active:scale-97 transition-all"
+                    >
+                      <Plus className="w-5 h-5" /> Add to Watchlist
+                    </button>
+                    <button
+                      onClick={() => toggleFavorite(anime.mal_id, anime)}
+                      className="p-3.5 rounded-xl bg-card border border-textMuted/20 hover:text-rose-500 hover:border-rose-500/40 text-textMuted transition-all"
+                      title="Add to Favorites"
+                    >
+                      <Heart className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -218,6 +228,18 @@ const AnimeDetails = () => {
                         <option value="Dropped">Dropped</option>
                       </select>
                       
+                      <button
+                        onClick={() => toggleFavorite(Number(id))}
+                        className={`p-3 rounded-xl active:scale-95 border transition-all flex items-center justify-center ${
+                          watchlistItem.isFavorite 
+                            ? 'bg-rose-500/10 text-rose-500 border-rose-500/20 hover:bg-rose-500/20' 
+                            : 'bg-card text-textMuted border-textMuted/20 hover:text-rose-500 hover:border-rose-500/30'
+                        }`}
+                        title={watchlistItem.isFavorite ? "Remove from Favorites" : "Add to Favorites"}
+                      >
+                        <Heart className={`w-5 h-5 ${watchlistItem.isFavorite ? 'fill-current' : ''}`} />
+                      </button>
+
                       <button
                         onClick={() => removeFromWatchlist(Number(id))}
                         className="p-3 bg-red-600/10 text-red-500 rounded-xl hover:bg-red-600/25 active:scale-95 border border-red-500/20 hover:border-red-500/40 transition-all flex items-center justify-center"
@@ -306,11 +328,11 @@ const AnimeDetails = () => {
             <div className="mt-6 flex flex-wrap items-center gap-3 justify-center md:justify-start">
               <Link
                 to={`/watch/${id}`}
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-white hover:bg-primary/90 transition-all"
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3.5 text-sm font-bold text-white hover:bg-primary/95 transition-all hover:scale-103 shadow-md shadow-primary/20"
               >
-                <Play className="w-4 h-4" /> Watch Episodes
+                <Play className="w-4 h-4" /> Start Streaming Room
               </Link>
-              <span className="text-xs text-textMuted uppercase tracking-[0.3em]">Explore seasons and episode playback</span>
+              <span className="text-xs text-textMuted uppercase tracking-[0.25em] font-extrabold">Explore seasons & episodes</span>
             </div>
           </div>
         </div>
@@ -324,16 +346,16 @@ const AnimeDetails = () => {
           <div className="lg:col-span-2">
             
             {/* Tabs Selector Navigation */}
-            <div className="flex border-b border-textMuted/10 mb-8 bg-card/35 rounded-t-xl px-1">
-              {['synopsis', 'characters', 'recommendations'].map((tab) => (
+            <div className="flex overflow-x-auto border-b border-textMuted/10 mb-8 bg-card/35 rounded-t-xl px-1 custom-scrollbar">
+              {['synopsis', 'characters', 'relations', 'recommendations'].map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
-                  className={`relative py-4 px-6 font-bold text-sm md:text-base capitalize transition-all outline-none ${
+                  className={`relative py-4 px-6 font-bold text-sm md:text-base capitalize transition-all outline-none whitespace-nowrap ${
                     activeTab === tab ? 'text-primary' : 'text-textMuted hover:text-textMain'
                   }`}
                 >
-                  {tab === 'synopsis' ? 'Synopsis & Details' : tab}
+                  {tab === 'synopsis' ? 'Synopsis & Details' : tab === 'relations' ? 'Related Adaptations' : tab}
                   {activeTab === tab && (
                     <motion.div 
                       layoutId="activeTabUnderline"
@@ -363,11 +385,11 @@ const AnimeDetails = () => {
                   </div>
 
                   {/* YouTube Trailer Panel */}
-                  {anime.trailer?.youtube_id && (
-                    <div className="bg-card border border-textMuted/10 rounded-2xl p-6 md:p-8 shadow-lg">
-                      <h2 className="text-xl font-bold mb-4 text-textMain flex items-center gap-2 border-l-4 border-primary pl-3">
-                        <Video className="w-5 h-5 text-primary animate-pulse" /> Official Video Trailer
-                      </h2>
+                  <div className="bg-card border border-textMuted/10 rounded-2xl p-6 md:p-8 shadow-lg">
+                    <h2 className="text-xl font-bold mb-4 text-textMain flex items-center gap-2 border-l-4 border-primary pl-3">
+                      <Video className="w-5 h-5 text-primary animate-pulse" /> Official Video Trailer
+                    </h2>
+                    {anime.trailer?.youtube_id ? (
                       <div className="aspect-video w-full rounded-xl overflow-hidden border border-textMuted/15 shadow-inner relative group">
                         <iframe
                           src={`https://www.youtube.com/embed/${anime.trailer.youtube_id}`}
@@ -378,8 +400,14 @@ const AnimeDetails = () => {
                           loading="lazy"
                         ></iframe>
                       </div>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-textMuted/15 p-12 text-center text-textMuted">
+                        <Video className="w-12 h-12 text-textMuted/30 mx-auto mb-3" />
+                        <p className="font-bold text-textMain mb-1">Trailer Not Available</p>
+                        <p className="text-xs">No official video trailer has been released or listed in the database yet.</p>
+                      </div>
+                    )}
+                  </div>
                 </motion.div>
               )}
 
@@ -407,7 +435,6 @@ const AnimeDetails = () => {
                             key={character.mal_id} 
                             className="flex items-center justify-between bg-card border border-textMuted/10 rounded-2xl p-3.5 hover:border-primary/30 transition-all hover:shadow-[0_0_15px_rgba(225,29,72,0.05)]"
                           >
-                            {/* Left: Character Name & Art */}
                             <div className="flex items-center gap-3">
                               <div className="w-12 h-12 rounded-full overflow-hidden border border-textMuted/20 bg-background">
                                 <img src={character.images?.webp?.image_url} alt={character.name} className="w-full h-full object-cover" />
@@ -418,7 +445,6 @@ const AnimeDetails = () => {
                               </div>
                             </div>
 
-                            {/* Right: Japanese Voice Actor */}
                             {japaneseActor && (
                               <div className="flex items-center gap-3 text-right">
                                 <div>
@@ -438,6 +464,64 @@ const AnimeDetails = () => {
                 </motion.div>
               )}
 
+              {activeTab === 'relations' && (
+                <motion.div
+                  key="relations-tab"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                >
+                  <h2 className="text-xl font-bold mb-6 border-l-4 border-primary pl-3">Related Works</h2>
+                  
+                  {anime.relations?.length === 0 ? (
+                    <div className="text-center py-12 bg-card border border-textMuted/10 rounded-2xl text-textMuted">
+                      No related adaptations or entries are listed for this title.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {anime.relations?.flatMap(rel => 
+                        rel.entry.map(entry => ({
+                          relation: rel.relation,
+                          ...entry
+                        }))
+                      ).map((item, idx) => (
+                        <div 
+                          key={`${item.mal_id}-${idx}`} 
+                          className="flex items-center justify-between bg-card border border-textMuted/10 rounded-2xl p-4 hover:border-primary/30 transition-all"
+                        >
+                          <div>
+                            <span className="text-3xs font-extrabold uppercase tracking-widest text-primary mb-1 block">
+                              {item.relation}
+                            </span>
+                            {item.type === 'anime' ? (
+                              <Link 
+                                to={`/anime/${item.mal_id}`}
+                                className="font-bold text-textMain hover:text-primary transition-colors text-sm line-clamp-1"
+                              >
+                                {item.name}
+                              </Link>
+                            ) : (
+                              <span className="font-bold text-textMain text-sm line-clamp-1">
+                                {item.name}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-textMuted uppercase mt-0.5 block">{item.type}</span>
+                          </div>
+                          {item.type === 'anime' && (
+                            <Link 
+                              to={`/anime/${item.mal_id}`}
+                              className="px-3.5 py-1.5 bg-background border border-textMuted/15 rounded-full text-2xs font-bold text-textMain hover:border-primary/30 transition-all hover:bg-card/50 whitespace-nowrap"
+                            >
+                              Explore
+                            </Link>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+
               {activeTab === 'recommendations' && (
                 <motion.div
                   key="recommendations-tab"
@@ -452,7 +536,7 @@ const AnimeDetails = () => {
                       No matching recommendations are listed for this title.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-6">
                       {recommendations.map((item) => (
                         <AnimeCard key={item.entry.mal_id} anime={item.entry} />
                       ))}
@@ -463,11 +547,11 @@ const AnimeDetails = () => {
             </AnimatePresence>
           </div>
 
-          {/* Sidebar Meta Grid Details (Right) */}
+          {/* Sidebar Meta Details Board */}
           <aside className="lg:col-span-1 space-y-6">
             <div className="bg-card border border-textMuted/10 rounded-2xl p-6">
-              <h3 className="font-bold text-textMain border-b border-textMuted/10 pb-4 mb-4 uppercase tracking-wider text-xs">
-                Information Board
+              <h3 className="font-bold text-textMain border-b border-textMuted/10 pb-4 mb-4 uppercase tracking-wider text-xs flex items-center gap-1.5">
+                <Info className="w-4 h-4 text-primary" /> Information Board
               </h3>
               
               <ul className="space-y-4">
@@ -488,12 +572,17 @@ const AnimeDetails = () => {
                   </span>
                 </li>
 
-                <li className="flex justify-between items-start gap-4 text-sm">
-                  <span className="text-textMuted font-medium flex items-center gap-1.5"><User className="w-4 h-4" /> Studio</span>
+                <li className="flex justify-between items-start gap-4 text-sm border-t border-textMuted/5 pt-3">
+                  <span className="text-textMuted font-medium">Studios</span>
                   <span className="text-textMain font-semibold text-right">{studios}</span>
                 </li>
 
                 <li className="flex justify-between items-start gap-4 text-sm">
+                  <span className="text-textMuted font-medium">Producers</span>
+                  <span className="text-textMain font-semibold text-right">{producers}</span>
+                </li>
+
+                <li className="flex justify-between items-start gap-4 text-sm border-t border-textMuted/5 pt-3">
                   <span className="text-textMuted font-medium flex items-center gap-1.5"><Eye className="w-4 h-4" /> Age Rating</span>
                   <span className="text-textMain font-semibold text-right">{ratingText || 'N/A'}</span>
                 </li>
@@ -501,6 +590,21 @@ const AnimeDetails = () => {
                 <li className="flex justify-between items-start gap-4 text-sm">
                   <span className="text-textMuted font-medium flex items-center gap-1.5"><Layers className="w-4 h-4" /> Episodes</span>
                   <span className="text-textMain font-semibold text-right">{totalEpisodes || 'Ongoing'}</span>
+                </li>
+
+                <li className="flex justify-between items-start gap-4 text-sm">
+                  <span className="text-textMuted font-medium">Ep Duration</span>
+                  <span className="text-textMain font-semibold text-right">{anime.duration || 'N/A'}</span>
+                </li>
+
+                <li className="flex justify-between items-start gap-4 text-sm border-t border-textMuted/5 pt-3">
+                  <span className="text-textMuted font-medium">Broadcast</span>
+                  <span className="text-textMain font-semibold text-right text-xs">{broadcastString}</span>
+                </li>
+
+                <li className="flex flex-col gap-1.5 border-t border-textMuted/5 pt-3 text-xs">
+                  <span className="text-textMuted font-medium">Synonyms</span>
+                  <span className="text-textMain leading-relaxed font-semibold italic text-right break-words">{synonyms}</span>
                 </li>
               </ul>
             </div>
@@ -513,11 +617,11 @@ const AnimeDetails = () => {
               {genresList.length === 0 ? (
                 <span className="text-xs text-textMuted">No category tags mapped.</span>
               ) : (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {genresList.map((genre) => (
                     <span 
                       key={genre.mal_id} 
-                      className="text-xs px-2.5 py-1.5 rounded-lg bg-background border border-textMuted/10 hover:border-primary/40 text-textMuted hover:text-textMain font-medium transition-all"
+                      className="text-2xs px-2.5 py-1.5 rounded-lg bg-background border border-textMuted/10 hover:border-primary/40 text-textMuted hover:text-textMain font-bold transition-all select-none"
                     >
                       {genre.name}
                     </span>
@@ -533,7 +637,6 @@ const AnimeDetails = () => {
   );
 };
 
-// Internal components for details
 const RefreshSpinner = () => (
   <div className="relative w-12 h-12 flex items-center justify-center">
     <div className="absolute inset-0 rounded-full border-4 border-textMuted/20"></div>

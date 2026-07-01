@@ -4,12 +4,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useWatchlist } from '../context/WatchlistContext';
 import { 
   Plus, Minus, Trash2, Star, BookOpen, Clock, CheckCircle2, 
-  AlertCircle, Compass, PlayCircle, Layers, Check 
+  AlertCircle, Compass, PlayCircle, Layers, Heart 
 } from 'lucide-react';
 
 const Watchlist = () => {
   const { 
     watchlist, 
+    toggleFavorite,
     updateWatchlistStatus, 
     updateEpisodeProgress, 
     updatePersonalScore, 
@@ -18,17 +19,19 @@ const Watchlist = () => {
 
   const [activeFilter, setActiveFilter] = useState('All');
 
-  // Categories mapping
-  const filters = ['All', 'Watching', 'Plan to Watch', 'Completed', 'On Hold', 'Dropped'];
+  // Categories mapping (Favorites tab injected)
+  const filters = ['All', 'Favorites', 'Watching', 'Plan to Watch', 'Completed', 'On Hold', 'Dropped'];
 
   // Filter watchlist list
   const filteredList = watchlist.filter((item) => {
     if (activeFilter === 'All') return true;
+    if (activeFilter === 'Favorites') return !!item.isFavorite;
     return item.watchlistStatus === activeFilter;
   });
 
   // Calculate statistics for the dashboard header
   const totalAnime = watchlist.length;
+  const favoritesCount = watchlist.filter(item => item.isFavorite).length;
   const watchingCount = watchlist.filter(item => item.watchlistStatus === 'Watching').length;
   const planToCount = watchlist.filter(item => item.watchlistStatus === 'Plan to Watch').length;
   const completedCount = watchlist.filter(item => item.watchlistStatus === 'Completed').length;
@@ -52,6 +55,10 @@ const Watchlist = () => {
             <div className="text-2xs text-textMuted font-bold uppercase tracking-wider">Total Titles</div>
           </div>
           <div className="bg-card border border-textMuted/10 rounded-2xl px-5 py-3 flex-grow md:flex-grow-0 text-center min-w-[100px] shadow-lg">
+            <div className="text-2xl font-black text-rose-500">{favoritesCount}</div>
+            <div className="text-2xs text-textMuted font-bold uppercase tracking-wider">Favorites</div>
+          </div>
+          <div className="bg-card border border-textMuted/10 rounded-2xl px-5 py-3 flex-grow md:flex-grow-0 text-center min-w-[100px] shadow-lg">
             <div className="text-2xl font-black text-blue-500">{watchingCount}</div>
             <div className="text-2xs text-textMuted font-bold uppercase tracking-wider">Watching</div>
           </div>
@@ -72,13 +79,15 @@ const Watchlist = () => {
           const isSelected = activeFilter === filterName;
           const count = filterName === 'All' 
             ? watchlist.length 
-            : watchlist.filter(item => item.watchlistStatus === filterName).length;
+            : filterName === 'Favorites'
+              ? watchlist.filter(item => item.isFavorite).length
+              : watchlist.filter(item => item.watchlistStatus === filterName).length;
 
           return (
             <button
               key={filterName}
               onClick={() => setActiveFilter(filterName)}
-              className={`relative flex items-center gap-2 px-5 py-3 rounded-full text-sm font-semibold transition-all whitespace-nowrap border ${
+              className={`relative flex items-center gap-2 px-5 py-3 rounded-full text-sm font-semibold transition-all whitespace-nowrap border cursor-pointer ${
                 isSelected 
                   ? 'bg-primary border-primary text-white shadow-lg shadow-primary/25 scale-103'
                   : 'bg-card/45 border-textMuted/10 hover:border-textMuted/25 text-textMuted hover:text-textMain'
@@ -100,7 +109,6 @@ const Watchlist = () => {
       <div className="space-y-4">
         <AnimatePresence mode="popLayout">
           {filteredList.length === 0 ? (
-            // Custom Empty State view
             <motion.div
               key="empty"
               initial={{ opacity: 0, y: 15 }}
@@ -113,7 +121,9 @@ const Watchlist = () => {
               <p className="text-textMuted max-w-sm mx-auto text-sm">
                 {activeFilter === 'All'
                   ? "You haven't logged any anime yet. Jump to the discovery page to add catalogs."
-                  : `You don't have any titles categorized as "${activeFilter}" yet. Try changing filters above.`}
+                  : activeFilter === 'Favorites'
+                    ? "You haven't favorited any titles yet. Press the heart icon on any title card."
+                    : `You don't have any titles categorized as "${activeFilter}" yet. Try changing filters above.`}
               </p>
               <div className="flex justify-center gap-4 mt-6">
                 <Link
@@ -125,7 +135,7 @@ const Watchlist = () => {
                 {activeFilter !== 'All' && (
                   <button
                     onClick={() => setActiveFilter('All')}
-                    className="px-6 py-2.5 rounded-full border border-textMuted/20 hover:border-textMuted/55 text-textMain font-semibold text-sm transition-all"
+                    className="px-6 py-2.5 rounded-full border border-textMuted/20 hover:border-textMuted/55 text-textMain font-semibold text-sm transition-all cursor-pointer"
                   >
                     View All Statuses
                   </button>
@@ -266,20 +276,37 @@ const Watchlist = () => {
                       </select>
                     </div>
 
-                    {/* Quick remove button */}
-                    <Link
-                      to={`/watch/${anime.mal_id}`}
-                      className="inline-flex items-center gap-2 rounded-full bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 transition-all"
-                    >
-                      <PlayCircle className="w-4 h-4" /> Watch
-                    </Link>
-                    <button
-                      onClick={() => removeFromWatchlist(anime.mal_id)}
-                      className="p-2 bg-red-600/10 text-red-500 rounded-xl hover:bg-red-600/20 active:scale-95 border border-red-500/15 hover:border-red-500/35 transition-all flex items-center justify-center mt-auto md:mt-0 lg:mt-auto h-9 w-9"
-                      title="Remove from Watchlist"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2 mt-auto md:mt-0 lg:mt-auto">
+                      {/* Play/Watch button */}
+                      <Link
+                        to={`/watch/${anime.mal_id}`}
+                        className="inline-flex items-center gap-2 rounded-full bg-primary px-3.5 py-2 text-xs font-bold text-white hover:bg-primary/95 transition-all whitespace-nowrap"
+                      >
+                        <PlayCircle className="w-4 h-4" /> Play
+                      </Link>
+
+                      {/* Favorite Toggle button */}
+                      <button
+                        onClick={() => toggleFavorite(anime.mal_id)}
+                        className={`p-2.5 rounded-xl active:scale-95 border transition-all flex items-center justify-center h-9 w-9 ${
+                          anime.isFavorite 
+                            ? 'bg-rose-500/10 text-rose-500 border-rose-500/15 hover:bg-rose-500/20' 
+                            : 'bg-background text-textMuted border-textMuted/10 hover:text-rose-500 hover:border-rose-500/20'
+                        }`}
+                        title={anime.isFavorite ? "Remove from Favorites" : "Mark as Favorite"}
+                      >
+                        <Heart className={`w-4 h-4 ${anime.isFavorite ? 'fill-current' : ''}`} />
+                      </button>
+
+                      {/* Trash/Remove button */}
+                      <button
+                        onClick={() => removeFromWatchlist(anime.mal_id)}
+                        className="p-2.5 bg-red-600/10 text-red-500 rounded-xl hover:bg-red-600/20 active:scale-95 border border-red-500/15 hover:border-red-500/35 transition-all flex items-center justify-center h-9 w-9"
+                        title="Remove from Watchlist"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
 
                   </div>
 
@@ -298,6 +325,7 @@ const Watchlist = () => {
 const getCategoryIcon = (category) => {
   switch (category) {
     case 'All': return <PlayCircle className="w-4 h-4" />;
+    case 'Favorites': return <Heart className="w-4 h-4 text-rose-500 fill-current" />;
     case 'Watching': return <Clock className="w-4 h-4" />;
     case 'Plan to Watch': return <BookOpen className="w-4 h-4" />;
     case 'Completed': return <CheckCircle2 className="w-4 h-4" />;
